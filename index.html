@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <title>Aerothermal Reentry Analysis Tool (Custom Atmosphere Mode)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --panel: #131a26;
+      --border: #222d42;
+      --text: #f0f4f8;
+      --text-muted: #8a99ad;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --teal: #00ffcc;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+    body { background-color: var(--bg); color: var(--text); padding: 20px; }
+    .container { display: grid; grid-template-columns: 350px 1fr; gap: 20px; max-width: 1600px; margin: 0 auto; }
+    .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 20px; height: fit-content; }
+    h2 { font-size: 1.2rem; margin-bottom: 15px; color: var(--text); display: flex; align-items: center; gap: 8px; }
+    .input-group { margin-bottom: 15px; }
+    .input-group label { display: block; font-size: 0.85rem; color: var(--text-muted); margin-bottom: 5px; }
+    .input-group input, .input-group select { width: 100%; padding: 8px 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 4px; color: var(--text); font-size: 0.9rem; }
+    .upload-zone { border: 2px dashed var(--border); border-radius: 6px; padding: 20px; text-align: center; cursor: pointer; transition: 0.2s; position: relative; margin-bottom: 10px; }
+    .upload-zone:hover { border-color: var(--accent); background: rgba(59,130,246,0.02); }
+    .upload-zone-icon { font-size: 1.8rem; margin-bottom: 5px; display: block; }
+    .upload-zone-txt { font-size: 0.9rem; font-weight: 550; color: var(--accent); }
+    .upload-zone-sub { font-size: 0.75rem; color: var(--text-muted); margin-top: 3px; }
+    .file-status-badge { display: none; margin-top: 8px; padding: 4px 8px; font-size: 0.8rem; border-radius: 4px; border: 1px solid rgba(59,130,246,0.3); background: rgba(59,130,246,0.1); word-break: break-all; }
+    .btn { width: 100%; padding: 12px; border: none; border-radius: 4px; font-weight: 600; cursor: pointer; font-size: 0.95rem; transition: 0.2s; margin-top: 10px; }
+    .btn-primary { background: var(--accent); color: white; }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-primary:disabled { background: var(--border); color: var(--text-muted); cursor: not-allowed; }
+    .dashboard { display: flex; flex-direction: column; gap: 20px; }
+    .metrics-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 15px; }
+    .metric-card { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 15px; position: relative; }
+    .metric-title { font-size: 0.8rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px; }
+    .metric-value { font-size: 1.5rem; font-weight: 700; margin-top: 5px; color: var(--text); }
+    .metric-sub { font-size: 0.75rem; color: var(--text-muted); margin-top: 3px; }
+    .chart-container { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 20px; min-height: 400px; }
+    .mission-selector-bar { display: flex; gap: 10px; overflow-x: auto; margin-bottom: 15px; padding-bottom: 5px; }
+    .tab-btn { padding: 6px 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 4px; color: var(--text-muted); font-size: 0.85rem; cursor: pointer; white-space: nowrap; }
+    .tab-btn.active { background: var(--accent); color: white; border-color: var(--accent); }
+    .unit-label { font-size: 0.8rem; font-weight: 600; color: var(--text-muted); margin-bottom: 6px; text-transform: uppercase; }
+  </style>
+</head>
+<body>
+
+<div class="container">
+  
+  <div class="panel">
+    <h2>🚀 แผงควบคุมคำนวณ</h2>
+    <hr style="border-color: var(--border); margin-bottom: 15px;">
+    
+    <div class="input-group">
+      <label>รัศมีส่วนหัวเรือรบ/ยาน (Nose Radius, m)</label>
+      <input type="number" id="nose" value="0.5" step="0.01">
+    </div>
+    
+    <div class="input-group">
+      <label>ค่าสภาพเปล่งรังสีพื้นผิว (Surface Emissivity, ε)</label>
+      <input type="number" id="eps" value="0.85" step="0.01" min="0" max="1">
+    </div>
+
+    <div class="unit-label">📥 ข้อมูลวิถีโคจร (Telemetry)</div>
+    <div class="upload-zone" onclick="document.getElementById('telemetryFile').click()">
+      <span class="upload-zone-icon">📊</span>
+      <span class="upload-zone-txt">อัปโหลดไฟล์ Telemetry</span>
+      <p class="upload-zone-sub">รองรับ CSV, Excel (.xlsx, .xls)</p>
+      <div id="telemetryStatus" class="file-status-badge"></div>
+      <input type="file" id="telemetryFile" accept=".csv, .xlsx, .xls" style="display:none;" onchange="handleTelemetryFile(this)">
+    </div>
+
+    <div class="unit-label" style="margin-top: 15px;">🌍 สภาพบรรยากาศกำหนดเอง</div>
+    <div class="upload-zone" onclick="document.getElementById('atmosFile').click()" style="border-color: var(--teal); background: rgba(0, 255, 204, 0.005);">
+      <span class="upload-zone-icon">☁️</span>
+      <span class="upload-zone-txt" style="color: var(--teal);">อัปโหลดไฟล์บรรยากาศ</span>
+      <p class="upload-zone-sub">รองรับ .txt (NRLMSIS), .csv หรือ .xlsx</p>
+      <div id="atmosStatusBadge" class="file-status-badge" style="background: rgba(0,255,204,0.1); border-color: rgba(0,255,204,0.3); color: var(--teal);"></div>
+      <input type="file" id="atmosFile" accept=".txt, .csv, .xlsx, .xls" style="display:none;" onchange="handleAtmosFile(this)">
+    </div>
+
+    <button id="calcBtn" class="btn btn-primary" onclick="calculate()">🔥 คำนวณความร้อนทุกจุด</button>
+  </div>
+
+  <div class="dashboard">
+    <div class="mission-selector-bar" id="mTabs"></div>
+    
+    <div class="metrics-grid">
+      <div class="metric-card">
+        <div class="metric-title">Peak Heat Flux (SG)</div>
+        <div class="metric-value" id="m-peakq">0.00 <span style="font-size:0.9rem">MW/m²</span></div>
+        <div class="metric-sub" id="m-peakq-alt">ความสูง: - กม.</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-title">Max Wall Temperature</div>
+        <div class="metric-value" id="m-tw" style="color: #ff4d4d;">303.15 <span style="font-size:0.9rem">K</span></div>
+        <div class="metric-sub" id="m-tw-alt">ความสูง: - กม.</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-title">Atmosphere Model</div>
+        <div class="metric-value" id="m-engine" style="font-size:1.1rem; color: var(--teal);">No Profile Loaded</div>
+        <div class="metric-sub">ดึงข้อมูลจากไฟล์ที่คุณจัดเตรียม</div>
+      </div>
+    </div>
+
+    <div class="chart-container">
+      <canvas id="reentryChart"></canvas>
+    </div>
+  </div>
+
+</div>
+
+<script>
+// ============================================================
+//  GLOBAL CONFIGURATION & CORE PHYSICS CONSTANTS
+// ============================================================
+const Rg = 287.058, g0 = 9.80665, gam = 1.4, sig = 5.6704e-8;
+const TMIN = 303.15, CSG = 1.83e-4;
+
+let rows = [];               // ข้อมูล Telemetry หลัก
+let customAtmosProfile = []; // ตารางข้อมูลสภาพชั้นบรรยากาศที่ถูกนำเข้าจากภายนอก
+let activeMId = "mission-1";
+let chartInstance = null;
+
+// โครงสร้างจำลองภารกิจหลัก
+let missions = [{ id: "mission-1", name: "Reentry Trajectory 1", result: null }];
+
+window.addEventListener('DOMContentLoaded', () => {
+  renderMList();
+  initBlankChart();
+});
+
+function renderMList() {
+  const container = document.getElementById('mTabs');
+  container.innerHTML = '';
+  missions.forEach(m => {
+    const btn = document.createElement('button');
+    btn.className = `tab-btn ${m.id === activeMId ? 'active' : ''}`;
+    btn.innerText = m.name;
+    btn.onclick = () => { activeMId = m.id; renderMList(); if(m.result) displayMetrics(m.result); };
+    container.appendChild(btn);
+  });
+}
+
+// ============================================================
+//  1. TELEMETRY LOADER (CSV / EXCEL)
+// ============================================================
+function handleTelemetryFile(input) {
+  const file = input.files[0];
+  if (!file) return;
+  const ext = file.name.split('.').pop().toLowerCase();
+  const reader = new FileReader();
+
+  reader.onload = function(e) {
+    if (ext === 'csv') {
+      parseTelemetryCSV(e.target.result);
+    } else {
+      const workbook = XLSX.read(new Uint8Array(e.target.result), {type: 'array'});
+      const json = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]]);
+      parseTelemetryJSON(json);
+    }
+    document.getElementById('telemetryStatus').innerText = `📊 ${file.name} (${rows.length} แถว)`;
+    document.getElementById('telemetryStatus').style.display = 'block';
+  };
+
+  if (ext === 'csv') reader.readAsText(file);
+  else reader.readAsArrayBuffer(file);
+}
+
+function parseTelemetryJSON(json) {
+  rows = json.map(r => {
+    let low = {};
+    for(let k in r) low[k.toLowerCase().trim()] = r[k];
+    let altKey = Object.keys(low).find(k=>k.includes('alt') || k.includes('height') || k==='h');
+    let velKey = Object.keys(low).find(k=>k.includes('vel') || k.includes('speed') || k==='v');
+    return {
+      alt: altKey ? parseFloat(low[altKey]) : 0,
+      vel: velKey ? parseFloat(low[velKey]) : 0
+    };
+  }).filter(r => !isNaN(r.alt) && !isNaN(r.vel));
+}
+
+function parseTelemetryCSV(text) {
+  const lines = text.split('\n').map(l=>l.trim()).filter(l=>l.length>0);
+  if(lines.length < 2) return;
+  let delim = lines[0].includes(';') ? ';' : ',';
+  const headers = lines[0].split(delim).map(h=>h.toLowerCase().trim());
+  const altIdx = headers.findIndex(h=>h.includes('alt') || h.includes('height') || h==='h');
+  const velIdx = headers.findIndex(h=>h.includes('vel') || h.includes('speed') || h==='v');
+  
+  rows = [];
+  for(let i=1; i<lines.length; i++){
+    let cols = lines[i].split(delim);
+    if(cols.length <= Math.max(altIdx, velIdx)) continue;
+    rows.push({ alt: parseFloat(cols[altIdx]), vel: parseFloat(cols[velIdx]) });
+  }
+}
+
+// ============================================================
+//  2. ATMOSPHERE FILE PARSER (รองรับข้อความดิบ .txt จาก NRLMSIS)
+// ============================================================
+function handleAtmosFile(input) {
+  const file = input.files[0];
+  if (!file) return;
+  const ext = file.name.split('.').pop().toLowerCase();
+  const reader = new FileReader();
+
+  reader.onload = function(e) {
+    if (ext === 'txt' || ext === 'csv') {
+      parseCustomAtmosText(e.target.result, file.name);
+    } else {
+      const workbook = XLSX.read(new Uint8Array(e.target.result), {type: 'array'});
+      const json = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]]);
+      parseCustomAtmosExcel(json, file.name);
+    }
+    input.value = '';
+  };
+
+  if (ext === 'txt' || ext === 'csv') reader.readAsText(file);
+  else reader.readAsArrayBuffer(file);
+}
+
+// ฟังก์ชันประมวลผลไฟล์ข้อความดิบ (Space-Separated ในไฟล์ .txt จากแบบจำลองภายนอกของคุณ)
+function parseCustomAtmosText(text, fileName) {
+  const lines = text.split(/\r?\n/).map(l => l.trim()).filter(l => l.length > 0);
+  let parsed = [];
+  
+  // ตรวจสอบบรรทัดหัวตารางเพื่อระบุตําแหน่งช่องข้อมูลเชิงลึก
+  let headerIndex = lines.findIndex(l => l.toLowerCase().includes('heit(km)') || l.toLowerCase().includes('air(gm/cm3)'));
+  if (headerIndex === -1) headerIndex = 0; // ป้องกันหากไม่มีหัวตาราง ให้เริ่มแกะจากแถวแรก
+
+  const headers = lines[headerIndex].split(/\s+/).map(h => h.toLowerCase().trim());
+  
+  // ค้นหาดัชนีคอลัมน์สำคัญที่มีผลต่อสมการแอโรเทอร์มอล
+  const altIdx  = headers.findIndex(h => h.includes('heit') || h.includes('alt') || h === 'h');
+  const rhoIdx  = headers.findIndex(h => h.includes('air') || h.includes('rho') || h.includes('density'));
+  const tempIdx = headers.findIndex(h => h.includes('t(k)') || h === 't' || h.includes('temp'));
+
+  const startLine = headerIndex + 1;
+  for (let i = startLine; i < lines.length; i++) {
+    const tokens = lines[i].split(/\s+/);
+    if (tokens.length < 3) continue;
+
+    let altKM = parseFloat(tokens[altIdx]);
+    let rhoRaw = parseFloat(tokens[rhoIdx]); // gm/cm3
+    let temp  = parseFloat(tokens[tempIdx]);
+
+    if (isNaN(altKM) || isNaN(rhoRaw) || isNaN(temp)) continue;
+
+    // ระบบแปลงหน่วยมาตรฐานสากล SI Units:
+    const altM = altKM * 1000;       // แปลงความสูงจาก กิโลเมตร -> เมตร
+    const rhoSI = rhoRaw * 1000;     // แปลงความหนาแน่นอากาศจาก gm/cm³ -> kg/m³ (คูณ 1000)
+
+    parsed.push({ alt: altM, rho: rhoSI, temp: temp });
+  }
+
+  applyLoadedAtmos(parsed, fileName);
+}
+
+function parseCustomAtmosExcel(jsonData, fileName) {
+  let parsed = [];
+  jsonData.forEach(row => {
+    let low = {};
+    for (let k in row) low[k.toLowerCase().trim()] = row[k];
+
+    let altKey  = Object.keys(low).find(k => k.includes('heit') || k.includes('alt') || k === 'h');
+    let rhoKey  = Object.keys(low).find(k => k.includes('air') || k.includes('rho') || k.includes('density'));
+    let tempKey = Object.keys(low).find(k => k.includes('t(') || k === 't' || k.includes('temp'));
+
+    if (altKey && rhoKey && tempKey) {
+      let altKM = parseFloat(low[altKey]);
+      let rhoRaw = parseFloat(low[rhoKey]);
+      let temp = parseFloat(low[tempKey]);
+
+      if (!isNaN(altKM) && !isNaN(rhoRaw) && !isNaN(temp)) {
+        parsed.push({ alt: altKM * 1000, rho: rhoRaw * 1000, temp: temp });
+      }
+    }
+  });
+  applyLoadedAtmos(parsed, fileName);
+}
+
+function applyLoadedAtmos(parsed, fileName) {
+  if (parsed.length === 0) {
+    alert("❌ โครงสร้างไฟล์ข้อมูลบรรยากาศไม่ถูกต้อง โปรดตรวจสอบคอลัมน์ Heit(km), air(gm/cm3), และ T(K)");
+    return;
+  }
+  // จัดเรียงลำดับความสูงจากน้อยไปมากเพื่อเตรียมสำหรับทำการทำ Linear Interpolation
+  customAtmosProfile = parsed.sort((a, b) => a.alt - b.alt);
+  
+  const badge = document.getElementById('atmosStatusBadge');
+  badge.innerText = `☁️ นำเข้าโปรไฟล์: ${fileName} (${customAtmosProfile.length} ระดับ)`;
+  badge.style.display = 'inline-block';
+  document.getElementById('m-engine').innerText = "Custom File Loaded";
+}
+
+// ============================================================
+//  3. LINEAR INTERPOLATION ENGINE (ฟังก์ชันประมาณค่าช่วงชั้นบรรยากาศ)
+// ============================================================
+function getAtmosphereData(targetAltM) {
+  if (customAtmosProfile.length === 0) {
+    return { T: 288.15, rho: 1.225, a: 340.29 }; // ค่า Default พื้นผิวโลก (กรณีไม่ได้โหลดไฟล์)
+  }
+
+  // กรณีความสูงต่ำกว่าขอบล่างสุดของไฟล์ข้อมูล
+  if (targetAltM <= customAtmosProfile[0].alt) {
+    let p = customAtmosProfile[0];
+    return { T: p.temp, rho: p.rho, a: Math.sqrt(gam * Rg * p.temp) };
+  }
+  // กรณีความสูงเกินกว่าขอบสูงสุดของไฟล์ข้อมูล
+  if (targetAltM >= customAtmosProfile[customAtmosProfile.length - 1].alt) {
+    let p = customAtmosProfile[customAtmosProfile.length - 1];
+    return { T: p.temp, rho: p.rho, a: Math.sqrt(gam * Rg * p.temp) };
+  }
+
+  // วิ่งหาช่วงชั้นความสูงเพื่อทำ Linear Interpolate 
+  for (let i = 0; i < customAtmosProfile.length - 1; i++) {
+    let p0 = customAtmosProfile[i];
+    let p1 = customAtmosProfile[i+1];
+
+    if (targetAltM >= p0.alt && targetAltM <= p1.alt) {
+      let factor = (targetAltM - p0.alt) / (p1.alt - p0.alt);
+      let T = p0.temp + factor * (p1.temp - p0.temp);
+      let rho = p0.rho + factor * (p1.rho - p0.rho);
+      let a = Math.sqrt(gam * Rg * T);
+      return { T, rho, a };
+    }
+  }
+  return { T: 288.15, rho: 1.225, a: 340.29 };
+}
+
+// ============================================================
+//  4. THERMAL FLUX & WALL TEMPERATURE SOLVER
+// ============================================================
+function qSG(rho, V, Rn) { return CSG * Math.sqrt(rho / Rn) * Math.pow(V, 3); }
+
+function qRadModel(rho, V, Rn) {
+  if (V <= 9000) return 0;
+  let C_rad = 4.72e-12;
+  let f_V = Math.pow(V - 9000, 4.25);
+  return C_rad * Math.sqrt(Rn) * Math.pow(rho, 1.22) * f_V;
+}
+
+function Trad(q, eps) { return Math.max(Math.pow(q / (eps * sig), 0.25), TMIN); }
+function Tstag(Ti, M) { return Ti * (1 + (gam - 1) / 2 * M * M); }
+
+// ============================================================
+//  5. MAIN CALCULATION PROCESSOR
+// ============================================================
+async function calculate() {
+  if (rows.length === 0) { alert('❌ โปรดอัปโหลดไฟล์ Telemetry ข้อมูลเส้นทางโคจรก่อนครับ'); return; }
+  if (customAtmosProfile.length === 0) { alert('❌ โปรดอัปโหลดไฟล์สภาพบรรยากาศกำหนดเอง (.txt / .csv) ก่อนคำนวณครับ'); return; }
+
+  const Rn = parseFloat(document.getElementById('nose').value) || 0.5;
+  const eps = parseFloat(document.getElementById('eps').value) || 0.85;
+  const btn = document.getElementById('calcBtn');
+
+  btn.disabled = true;
+  btn.textContent = "⏳ กำลังประมวลผลทางความร้อน...";
+
+  // บังคับการจัดเรียง Telemetry จากความสูงมากไปน้อย (ตามลักษณะสภาวะ Reentry)
+  let sortedRows = [...rows].sort((a,b) => b.alt - a.alt);
+  let dataPoints = [];
+
+  // ลูปย่อยคำนวณสภาวะแอโรเทอร์มอลทีละจุดความเร็วคู่ความสูง
+  for (let i = 0; i < sortedRows.length; i++) {
+    let r = sortedRows[i];
+    let altM = r.alt * 1000; // หาก Telemetry บันทึกหน่วยเป็นกิโลเมตร แปลงเป็นเมตร
+    let velMS = r.vel;       // ความเร็วหน่วย m/s 
+
+    let atm = getAtmosphereData(altM);
+    let M = atm.a > 0 ? velMS / atm.a : 0;
+
+    let q_conv = qSG(atm.rho, velMS, Rn);
+    let q_rad = qRadModel(atm.rho, velMS, Rn);
+    let q_total = q_conv + q_rad;
+    let Tw = Trad(q_total, eps);
+    let T_stag = Tstag(atm.T, M);
+
+    dataPoints.push({
+      alt_km: r.alt,
+      vel_ms: velMS,
+      rho: atm.rho,
+      T_inf: atm.T,
+      Mach: M,
+      q_total_wm2: q_total,
+      q_mw: q_total / 1e6, // แปลงหน่วยเป็น เมกะวัตต์ต่อตารางเมตรเพื่อทำกราฟและแดชบอร์ด
+      Tw: Tw,
+      T_stag: isFinite(T_stag) ? Math.min(T_stag, 25000) : atm.T
+    });
+  }
+
+  // ดึงค่าสถิติจุดวิกฤตสูงสุด
+  let peakQ = dataPoints.reduce((max, p) => p.q_mw > max.q_mw ? p : max, dataPoints[0]);
+  let peakTw = dataPoints.reduce((max, p) => p.Tw > max.Tw ? p : max, dataPoints[0]);
+
+  let result = { data: dataPoints, peakQ, peakTw, engine: "Custom Atmosphere File" };
+  missions.find(m => m.id === activeMId).result = result;
+
+  displayMetrics(result);
+  updateChart(result.data);
+
+  btn.disabled = false;
+  btn.textContent = "🔥 คำนวณความร้อนทุกจุด";
+}
+
+function displayMetrics(res) {
+  document.getElementById('m-peakq').innerHTML = `${res.peakQ.q_mw.toFixed(3)} <span style="font-size:0.9rem">MW/m²</span>`;
+  document.getElementById('m-peakq-alt').innerText = `ความสูง: ${res.peakQ.alt_km.toFixed(2)} กม. / Mach: ${res.peakQ.Mach.toFixed(1)}`;
+  
+  document.getElementById('m-tw').innerHTML = `${res.peakTw.Tw.toFixed(2)} <span style="font-size:0.9rem">K</span>`;
+  document.getElementById('m-tw-alt').innerText = `ความสูง: ${res.peakTw.alt_km.toFixed(2)} กม. (${(res.peakTw.Tw - 273.15).toFixed(1)} °C)`;
+  
+  document.getElementById('m-engine').innerText = res.engine;
+}
+
+// ============================================================
+//  6. CHART VISUALIZATION INTERFACE (CHART.JS)
+// ============================================================
+function initBlankChart() {
+  const ctx = document.getElementById('reentryChart').getContext('2d');
+  chartInstance = new Chart(ctx, {
+    type: 'line',
+    data: { datasets: [] },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      scales: {
+        x: { type: 'linear', title: { display: true, text: 'ความสูง (Altitude, km)', color: '#8a99ad' }, reverse: true, grid: { color: '#222d42' }, ticks: { color: '#8a99ad' } },
+        y: { type: 'linear', name: 'y-heat', position: 'left', title: { display: true, text: 'Total Heat Flux (MW/m²)', color: '#3b82f6' }, grid: { color: '#222d42' }, ticks: { color: '#3b82f6' } },
+        y1: { type: 'linear', name: 'y-temp', position: 'right', title: { display: true, text: 'Temperature (K)', color: '#ff4d4d' }, grid: { drawOnChartArea: false }, ticks: { color: '#ff4d4d' } }
+   },
+      plugins: { legend: { labels: { color: '#f0f4f8' } } }
+    }
+  });
+}
+
+function updateChart(dataPoints) {
+  if (!chartInstance) return;
+  
+  // เรียงจุดข้อมูลสำหรับวาดแกน X ความสูงจากซ้ายไปขวา (สูงลงมาต่ำ)
+  let chartData = [...dataPoints].sort((a,b) => b.alt_km - a.alt_km);
+
+  chartInstance.data.datasets = [
+    {
+      label: 'Total Heat Flux (MW/m²)',
+      data: chartData.map(p => ({ x: p.alt_km, y: p.q_mw })),
+      borderColor: '#3b82f6',
+      backgroundColor: 'rgba(59,130,246,0.1)',
+      yAxisID: 'y',
+      borderWidth: 2.5,
+      pointRadius: 0
+    },
+    {
+      label: 'Wall Temperature (Tw, K)',
+      data: chartData.map(p => ({ x: p.alt_km, y: p.Tw })),
+      borderColor: '#ff4d4d',
+      backgroundColor: 'rgba(255,77,77,0.1)',
+      yAxisID: 'y1',
+      borderWidth: 2.5,
+      pointRadius: 0
+    },
+    {
+      label: 'Stagnation Temperature (T0, K)',
+      data: chartData.map(p => ({ x: p.alt_km, y: p.T_stag })),
+      borderColor: '#00ffcc',
+      borderDash: [5, 5],
+      yAxisID: 'y1',
+      borderWidth: 1.5,
+      pointRadius: 0
+    }
+  ];
+  chartInstance.update();
+}
+</script>
+
+</body>
+</html>
