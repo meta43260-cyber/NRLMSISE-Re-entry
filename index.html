@@ -21,7 +21,7 @@
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
     body { background-color: var(--bg); color: var(--text); padding: 20px; }
     
-    /* Top Toolbar Style ตามรูปแบบเดิม */
+    /* 🛠️ Toolbar Style */
     .toolbar {
       display: flex;
       flex-wrap: wrap;
@@ -31,19 +31,20 @@
       border-radius: 8px;
       padding: 15px;
       margin-bottom: 20px;
-      align-items: center;
+      align-items: flex-end;
     }
     .input-item { display: flex; flex-direction: column; gap: 5px; }
     .input-item label { font-size: 0.8rem; color: var(--text-muted); }
-    .input-item input { padding: 6px 10px; background: var(--bg); border: 1px solid var(--border); border-radius: 4px; color: var(--text); font-size: 0.9rem; width: 110px; }
+    .input-item input, .input-item select { padding: 6px 10px; background: var(--bg); border: 1px solid var(--border); border-radius: 4px; color: var(--text); font-size: 0.9rem; }
     
-    .btn-upload { background: transparent; border: 1px dashed var(--accent); color: var(--accent); padding: 6px 12px; border-radius: 4px; cursor: pointer; font-size: 0.85rem; display: flex; align-items: center; gap: 5px; height: 33px; margin-top: auto; }
-    .btn-upload:hover { background: rgba(59,130,246,0.05); }
-    .btn-calc { background: var(--accent); border: none; color: white; padding: 6px 16px; border-radius: 4px; cursor: pointer; font-weight: 600; font-size: 0.9rem; height: 33px; margin-top: auto; }
+    .btn-action { background: var(--bg); border: 1px solid var(--border); color: var(--text); padding: 6px 12px; border-radius: 4px; cursor: pointer; font-size: 0.85rem; height: 35px; display: flex; align-items: center; justify-content: center; }
+    .btn-action:hover { background: var(--border); }
+    
+    .btn-calc { background: var(--accent); border: none; color: white; padding: 6px 20px; border-radius: 4px; cursor: pointer; font-weight: 600; font-size: 0.9rem; height: 35px; margin-left: auto; }
     .btn-calc:hover { background: var(--accent-hover); }
     .btn-calc:disabled { background: var(--border); color: var(--text-muted); cursor: not-allowed; }
 
-    .file-status { font-size: 0.8rem; color: var(--teal); margin-top: auto; height: 33px; display: flex; align-items: center; }
+    .file-status-label { font-size: 0.8rem; color: var(--text-muted); display: flex; align-items: center; height: 35px; }
 
     /* Dashboard Layout */
     .dashboard { display: flex; flex-direction: column; gap: 20px; max-width: 1600px; margin: 0 auto; }
@@ -53,7 +54,7 @@
     .metric-value { font-size: 1.4rem; font-weight: 700; margin-top: 5px; color: var(--text); }
     .metric-sub { font-size: 0.75rem; color: var(--text-muted); margin-top: 3px; }
     
-    .chart-container { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 20px; min-height: 500px; position: relative; }
+    .chart-container { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 20px; min-height: 550px; position: relative; }
   </style>
 </head>
 <body>
@@ -63,39 +64,45 @@
   <div class="toolbar">
     <div class="input-item">
       <label>Nose Radius (m)</label>
-      <input type="number" id="nose" value="0.5" step="0.01">
+      <input type="number" id="nose" value="0.5" step="0.01" style="width: 110px;">
     </div>
     <div class="input-item">
       <label>Emissivity (ε)</label>
-      <input type="number" id="eps" value="0.85" step="0.01" min="0" max="1">
+      <input type="number" id="eps" value="0.85" step="0.01" min="0" max="1" style="width: 100px;">
+    </div>
+    <div class="input-item">
+      <label>Atmosphere Model</label>
+      <select id="atmosModelSelect" style="width: 180px;">
+        <option value="custom">Custom Atmos File</option>
+      </select>
     </div>
 
-    <button class="btn-upload" onclick="document.getElementById('telemetryFile').click()">📊 Upload Telemetry</button>
+    <button class="btn-action" onclick="document.getElementById('telemetryFile').click()">📊 เลือกไฟล์ Telemetry</button>
     <input type="file" id="telemetryFile" accept=".csv, .xlsx, .xls" style="display:none;" onchange="handleTelemetryFile(this)">
     
-    <button class="btn-upload" style="border-color: var(--teal); color: var(--teal);" onclick="document.getElementById('atmosFile').click()">☁️ Upload Atmosphere</button>
+    <button class="btn-action" onclick="document.getElementById('atmosFile').click()">☁️ เลือกไฟล์บรรยากาศ</button>
     <input type="file" id="atmosFile" accept=".txt, .csv, .xlsx, .xls" style="display:none;" onchange="handleAtmosFile(this)">
 
-    <button id="calcBtn" class="btn-calc" onclick="calculate()">🔥 Calculate</button>
+    <div id="fileStatus" class="file-status-label">ยังไม่ได้เลือกไฟล์</div>
 
-    <div id="fileStatus" class="file-status" style="color: var(--text-muted);">No files loaded</div>
+    <button id="calcBtn" class="btn-calc" onclick="calculate()">Calculate</button>
   </div>
 
   <div class="metrics-grid">
     <div class="metric-card">
       <div class="metric-title">Peak Heat Flux</div>
       <div class="metric-value" id="m-peakq">0.00 <span style="font-size:0.85rem">MW/m²</span></div>
-      <div class="metric-sub" id="m-peakq-info">Time: - s / Alt: - km</div>
+      <div class="metric-sub" id="m-peakq-info">Time: - / Alt: - km</div>
     </div>
     <div class="metric-card">
       <div class="metric-title">Max Wall Temperature</div>
       <div class="metric-value" id="m-tw" style="color: #ff4d4d;">303.15 <span style="font-size:0.85rem">K</span></div>
-      <div class="metric-sub" id="m-tw-info">Time: - s / Alt: - km</div>
+      <div class="metric-sub" id="m-tw-info">Time: - / Alt: - km</div>
     </div>
     <div class="metric-card">
       <div class="metric-title">Atmosphere Model</div>
       <div class="metric-value" id="m-engine" style="font-size:1.1rem; color: var(--teal); padding-top: 4px;">Custom File Model</div>
-      <div class="metric-sub" id="m-atmos-info">กรุณาอัปโหลดไฟล์บรรยากาศของคุณ</div>
+      <div class="metric-sub" id="m-atmos-info">รอการอัปโหลดโปรไฟล์ภายนอก...</div>
     </div>
   </div>
 
@@ -107,13 +114,13 @@
 
 <script>
 // ============================================================
-//  GLOBAL CONFIGURATION & PHYSICS CONSTANTS
+//  GLOBAL CONFIGURATION & CORE PHYSICS CONSTANTS
 // ============================================================
 const Rg = 287.058, g0 = 9.80665, gam = 1.4, sig = 5.6704e-8;
 const TMIN = 303.15, CSG = 1.83e-4;
 
-let rows = [];               // ข้อมูล Telemetry หลัก
-let customAtmosProfile = []; // ข้อมูลสภาพชั้นบรรยากาศภายนอก
+let rows = [];               
+let customAtmosProfile = []; 
 let chartInstance = null;
 
 let telemetryName = "";
@@ -124,13 +131,13 @@ window.addEventListener('DOMContentLoaded', () => {
 });
 
 function updateStatusText() {
-  const tTxt = telemetryName ? `📊 ${telemetryName}` : "No Telemetry";
-  const aTxt = atmosName ? `☁️ ${atmosName}` : "No Atmosphere";
-  document.getElementById('fileStatus').innerHTML = `${tTxt} | ${aTxt}`;
+  const tTxt = telemetryName ? `Telemetry: ${telemetryName}` : "ไม่มีข้อมูลวิถี";
+  const aTxt = atmosName ? `Atmos: ${atmosName}` : "ไม่มีไฟล์บรรยากาศ";
+  document.getElementById('fileStatus').innerText = `[ ${tTxt} | ${aTxt} ]`;
 }
 
 // ============================================================
-//  1. TELEMETRY LOADER (อ่านค่า เวลา, ความสูง, ความเร็ว)
+//  1. TELEMETRY PARSER SYSTEM
 // ============================================================
 function handleTelemetryFile(input) {
   const file = input.files[0];
@@ -146,7 +153,7 @@ function handleTelemetryFile(input) {
       const json = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]]);
       parseTelemetryJSON(json);
     }
-    telemetryName = `${file.name} (${rows.length} pts)`;
+    telemetryName = `${file.name} (${rows.length} จุด)`;
     updateStatusText();
   };
 
@@ -155,7 +162,7 @@ function handleTelemetryFile(input) {
 }
 
 function parseTelemetryJSON(json) {
-  rows = json.map((r, index) => {
+  rows = json.map((r, idx) => {
     let low = {};
     for(let k in r) low[k.toLowerCase().trim()] = r[k];
     
@@ -164,7 +171,7 @@ function parseTelemetryJSON(json) {
     let velKey = Object.keys(low).find(k=>k.includes('vel') || k.includes('speed') || k==='v');
     
     return {
-      time: timeKey ? parseFloat(low[timeKey]) : index, // ถ้าไม่มีคอลัมน์เวลา ให้ใช้เลข Index แถวแทน
+      time: timeKey ? parseFloat(low[timeKey]) : idx,
       alt: altKey ? parseFloat(low[altKey]) : 0,
       vel: velKey ? parseFloat(low[velKey]) : 0
     };
@@ -194,7 +201,7 @@ function parseTelemetryCSV(text) {
 }
 
 // ============================================================
-//  2. ATMOSPHERE FILE PARSER (รองรับไฟล์ Space-Separated .txt เป๊ะๆ)
+//  2. CUSTOM ATMOSPHERE PARSER
 // ============================================================
 function handleAtmosFile(input) {
   const file = input.files[0];
@@ -242,8 +249,8 @@ function parseCustomAtmosText(text) {
     if (isNaN(altKM) || isNaN(rhoRaw) || isNaN(temp)) continue;
 
     parsed.push({
-      alt: altKM * 1000,   // กิโลเมตร -> เมตร
-      rho: rhoRaw * 1000,  // gm/cm³ -> kg/m³
+      alt: altKM * 1000,   
+      rho: rhoRaw * 1000,  
       temp: temp
     });
   }
@@ -274,15 +281,15 @@ function parseCustomAtmosExcel(jsonData) {
 
 function applyLoadedAtmos(parsed) {
   if (parsed.length === 0) {
-    alert("❌ โครงสร้างไฟล์บรรยากาศไม่ถูกต้อง โปรดเช็คคอลัมน์ Heit(km), air(gm/cm3), T(K)");
+    alert("❌ รูปแบบโครงสร้างไฟล์ชั้นบรรยากาศไม่ถูกต้อง!");
     return;
   }
   customAtmosProfile = parsed.sort((a, b) => a.alt - b.alt);
-  document.getElementById('m-atmos-info').innerText = `โหลดสำเร็จ (${customAtmosProfile.length} ระดับ)`;
+  document.getElementById('m-atmos-info').innerText = `โหลดสำเร็จเรียบร้อย (${customAtmosProfile.length} ระดับ)`;
 }
 
 // ============================================================
-//  3. INTERPOLATION ENGINE (ประมาณค่าชั้นบรรยากาศตามความสูง)
+//  3. INTERPOLATION ENGINE
 // ============================================================
 function getAtmosphereData(targetAltM) {
   if (customAtmosProfile.length === 0) {
@@ -310,7 +317,7 @@ function getAtmosphereData(targetAltM) {
 }
 
 // ============================================================
-//  4. THERMAL FLUX MODELS
+//  4. AEROTHERMAL PHYSICS MODELS
 // ============================================================
 function qSG(rho, V, Rn) { return CSG * Math.sqrt(rho / Rn) * Math.pow(V, 3); }
 
@@ -325,26 +332,25 @@ function Trad(q, eps) { return Math.max(Math.pow(q / (eps * sig), 0.25), TMIN); 
 function Tstag(Ti, M) { return Ti * (1 + (gam - 1) / 2 * M * M); }
 
 // ============================================================
-//  5. MAIN CALCULATION PROCESSOR
+//  5. MAIN PROCESSING CORE
 // ============================================================
 async function calculate() {
-  if (rows.length === 0) { alert('❌ โปรดอัปโหลดไฟล์ Telemetry ก่อนครับ'); return; }
-  if (customAtmosProfile.length === 0) { alert('❌ โปรดอัปโหลดไฟล์สภาพบรรยากาศกำหนดเองก่อนครับ'); return; }
+  if (rows.length === 0) { alert('❌ กรุณาทำการเลือกไฟล์ Telemetry ก่อนครับ'); return; }
+  if (customAtmosProfile.length === 0) { alert('❌ กรุณาทำการเลือกไฟล์บรรยากาศกำหนดเองก่อนครับ'); return; }
 
   const Rn = parseFloat(document.getElementById('nose').value) || 0.5;
   const eps = parseFloat(document.getElementById('eps').value) || 0.85;
   const btn = document.getElementById('calcBtn');
 
   btn.disabled = true;
-  btn.textContent = "⏳ Calculating...";
+  btn.textContent = "Processing...";
 
-  // เรียงลำดับ Telemetry ตามทิศทางเวลาจริง (จากเวลาเริ่มแรก ไป เวลาสุดท้าย) เพื่อให้แกน X กราฟวิ่งจากซ้ายไปขวาอย่างถูกต้อง
   let timelineRows = [...rows].sort((a, b) => a.time - b.time);
   let dataPoints = [];
 
   for (let i = 0; i < timelineRows.length; i++) {
     let r = timelineRows[i];
-    let altM = r.alt * 1000; // แปลงหน่วยกิโลเมตรเป็นเมตรเข้าสูตรฟิสิกส์
+    let altM = r.alt * 1000; 
     let velMS = r.vel;
 
     let atm = getAtmosphereData(altM);
@@ -361,33 +367,32 @@ async function calculate() {
       alt_km: r.alt,
       vel_ms: velMS,
       Mach: M,
-      q_mw: q_total / 1e6, // แปลงเป็นหน่วย MW/m² เพื่อนำไปพลอต
+      q_mw: q_total / 1e6, 
       Tw: Tw,
       T_stag: isFinite(T_stag) ? Math.min(T_stag, 25000) : atm.T
     });
   }
 
-  // หาค่าสถิติจุดวิกฤตสูงสุด
   let peakQ = dataPoints.reduce((max, p) => p.q_mw > max.q_mw ? p : max, dataPoints[0]);
   let peakTw = dataPoints.reduce((max, p) => p.Tw > max.Tw ? p : max, dataPoints[0]);
 
-  // อัปเดตข้อมูลบนหน้าบัตรคำนวณ (Metrics Dashboard)
+  // ลบคำว่า s ออก เหลือเพียงแค่เฉพาะตัวเลขเวลาโดดๆ ตามต้องการ
   document.getElementById('m-peakq').innerHTML = `${peakQ.q_mw.toFixed(3)} <span style="font-size:0.85rem">MW/m²</span>`;
-  document.getElementById('m-peakq-info').innerText = `Time: ${peakQ.time.toFixed(1)} s / Alt: ${peakQ.alt_km.toFixed(1)} km`;
+  document.getElementById('m-peakq-info').innerText = `Time: ${peakQ.time.toFixed(1)} / Alt: ${peakQ.alt_km.toFixed(1)} km`;
   
   document.getElementById('m-tw').innerHTML = `${peakTw.Tw.toFixed(2)} <span style="font-size:0.85rem">K</span>`;
-  document.getElementById('m-tw-info').innerText = `Time: ${peakTw.time.toFixed(1)} s / Alt: ${peakTw.alt_km.toFixed(1)} km (${(peakTw.Tw - 273.15).toFixed(1)} °C)`;
+  document.getElementById('m-tw-info').innerText = `Time: ${peakTw.time.toFixed(1)} / Alt: ${peakTw.alt_km.toFixed(1)} km (${(peakTw.Tw - 273.15).toFixed(1)} °C)`;
   
   document.getElementById('m-engine').innerText = "Custom Atmosphere File";
 
   updateChart(dataPoints);
 
   btn.disabled = false;
-  btn.textContent = "🔥 Calculate";
+  btn.textContent = "Calculate";
 }
 
 // ============================================================
-//  6. CHART VISUALIZATION INTERFACE (แกน X คือ เวลา)
+//  6. CHART VISUALIZATION INTERFACE (ลบคำว่า , s ออกจากชื่อแกน)
 // ============================================================
 function initBlankChart() {
   const ctx = document.getElementById('reentryChart').getContext('2d');
@@ -400,8 +405,8 @@ function initBlankChart() {
       scales: {
         x: { 
           type: 'linear', 
-          title: { display: true, text: 'เวลา (Time, s)', color: '#8a99ad' }, 
-          reverse: false, // วิ่งจากซ้ายไปขวาตามแกนเวลาปกติ
+          title: { display: true, text: 'เวลา (Time)', color: '#8a99ad' }, // ลบหน่วย , s ออกแล้ว
+          reverse: false, 
           grid: { color: '#222d42' }, 
           ticks: { color: '#8a99ad' } 
         },
@@ -462,4 +467,8 @@ function updateChart(dataPoints) {
 </script>
 
 </body>
-</html>
+      </html>
+        
+
+
+           
