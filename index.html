@@ -3,9 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Telemetry Heat Calculator (V3.0 Dynamic NRLMSIS System)</title>
+<title>Telemetry Heat Calculator (NRLMSIS from File Only)</title>
 <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 
 <style>
@@ -90,7 +89,6 @@ body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
 .notes-label{font-size:10px;color:var(--yellow);letter-spacing:1px;text-transform:uppercase;
   margin-top:10px;margin-bottom:4px;font-weight:700;}
 
-/* SEGMENT SELECTOR */
 .seg-label{font-size:9px;color:var(--txt3);letter-spacing:1px;text-transform:uppercase;
   margin-bottom:4px;font-weight:700;}
 .seg-btns{display:flex;gap:3px;margin-bottom:10px;flex-wrap:wrap;}
@@ -125,7 +123,8 @@ body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
   transition: all 0.2s;
   margin-bottom: 12px;
 }
-.upload-zone:hover {
+
+  .upload-zone:hover {
   border-color: var(--cool);
   background: rgba(0, 212, 255, 0.06);
 }
@@ -158,7 +157,7 @@ body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
   display: none;
 }
 
-  param-row{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:10px;}
+param-row{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:10px;}
 .pf{display:flex;flex-direction:column;gap:3px;}
 .pf label{font-size:9px;color:var(--txt2);letter-spacing:.5px;}
 .pf input{padding:6px 8px;background:rgba(0,0,0,.4);border:1px solid var(--border);
@@ -250,7 +249,7 @@ body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
       <div class="hdr-t2">Sutton-Graves + Tauber-Sutton Radiative Model</div>
     </div>
   </div>
-  <div class="badge"><div class="dot"></div>TELEHEAT v3.0 (DYNAMIC NRLMSIS)</div>
+  <div class="badge"><div class="dot"></div>TELEHEAT v3.1 (NRLMSIS from FILE only)</div>
 </div>
 
 <div class="outer">
@@ -317,17 +316,17 @@ body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
           onclick="document.getElementById('nrlmsisFile').click()">
           <span class="upload-zone-icon" style="font-size:20px;">🗂️</span>
           <span class="upload-zone-txt" style="font-size:11px;">อัปโหลดไฟล์ NRLMSIS output (.txt)</span>
-          <p class="upload-zone-sub">รูปแบบ: Year Mon Day DOY hour Heit(km) ... air(gm/cm3) T(K) ...</p>
+          <p class="upload-zone-sub">รูปแบบที่รองรับ: คอลัมน์ Heit(km), air(gm/cm3), T(K) ตามตัวอย่างที่ให้</p>
           <div id="nrlmsisStatusBadge" class="file-status-badge"></div>
           <input type="file" id="nrlmsisFile" accept=".txt" style="display:none;" onchange="handleNrlmsisFile(this)">
         </div>
         <!-- engine status -->
         <div style="font-size:9px;font-family:'IBM Plex Mono',monospace;margin-bottom:10px;
           padding:5px 9px;background:rgba(0,0,0,.3);border-radius:5px;border-left:2px solid var(--border);">
-          บรรยากาศ: <span id="engineBadge" style="color:var(--yellow);">US Std 1976 (fallback)</span>
+          บรรยากาศ: <span id="engineBadge" style="color:var(--teal);">🌐 รออัปโหลดไฟล์ NRLMSIS</span>
         </div>
 
-        <div class="param-row">
+                <div class="param-row">
           <div class="pf"><label>รัศมีจมูก Rₙ (ม.)</label>
             <input type="number" id="nose" value="5.03" min="0.01" max="20" step="0.01" oninput="saveCurrent()"></div>
           <div class="pf"><label>Emissivity ε</label>
@@ -381,7 +380,12 @@ body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
 
 <script>
 let units = {a:'m', v:'ms'};
-let activeSeg = 'all'; // 'all' | 'ascent' | 'reentry'
+let activeSeg = 'all';
+let missions = [];
+let activeMId = null;
+let mNextId = 1;
+let rows = [];
+let nrlmsisDataFromFile = null;   // array of {alt_km, density_kgm3, temp_K}
 
 function setSeg(seg, el) {
   activeSeg = seg;
@@ -394,10 +398,8 @@ function setSeg(seg, el) {
   saveCurrent();
 }
 
-// ตัดข้อมูลตาม segment โดยหา peak altitude index ก่อน
 function sliceBySegment(rawRows) {
   if(activeSeg === 'all') return rawRows;
-  // หา index ที่ altitude สูงสุด
   let peakIdx = 0, peakAlt = -Infinity;
   rawRows.forEach((r, i) => {
     const am = toM(r.alt);
@@ -429,11 +431,6 @@ function toMS(v){ return units.v==='kmh'?v/3.6:units.v==='mach'?v*343:v; }
 // ============================================================
 //  CORE STATE & AUTO-SAVE
 // ============================================================
-let missions = [];
-let activeMId = null;
-let mNextId = 1;
-let rows = [];
-
 function createMission(name='ภารกิจที่ 1') {
   return {
     id: mNextId++,
@@ -503,14 +500,11 @@ function initSample() {
 function handleTelemetryFile(input) {
   const file = input.files[0];
   if (!file) return;
-
   const extension = file.name.split('.').pop().toLowerCase();
   const reader = new FileReader();
 
   if (extension === 'csv') {
-    reader.onload = function(e) {
-      parseCSVData(e.target.result, file.name);
-    };
+    reader.onload = function(e) { parseCSVData(e.target.result, file.name); };
     reader.readAsText(file);
   } else if (extension === 'xlsx' || extension === 'xls') {
     reader.onload = function(e) {
@@ -531,10 +525,8 @@ function handleTelemetryFile(input) {
 function extractAltVel(row) {
   let lowerRow = {};
   for (let k in row) lowerRow[k.toLowerCase().trim()] = row[k];
-
   const altKey = Object.keys(lowerRow).find(k => k.includes('alt') || k.includes('height') || k === 'h' || k.includes('สูง'));
   const velKey = Object.keys(lowerRow).find(k => k.includes('vel') || k.includes('speed') || k === 'v' || k.includes('เร็ว'));
-
   if (altKey && velKey) {
     const a = parseFloat(lowerRow[altKey]);
     const v = parseFloat(lowerRow[velKey]);
@@ -546,10 +538,8 @@ function extractAltVel(row) {
 function parseCSVData(text, fileName) {
   const lines = text.split('\n').map(l => l.trim()).filter(l => l.length > 0);
   if (lines.length < 2) { alert("โครงสร้างไฟล์ CSV ไม่ถูกต้อง"); return; }
-
   const headers = lines[0].split(',').map(h => h.replace(/["']/g, "").trim().toLowerCase());
   const parsedRows = [];
-
   for (let i = 1; i < lines.length; i++) {
     const cols = lines[i].split(',');
     let rowObj = {};
@@ -557,7 +547,6 @@ function parseCSVData(text, fileName) {
     const matched = extractAltVel(rowObj);
     if (matched) parsedRows.push(matched);
   }
-
   applyParsedRows(parsedRows, fileName);
 }
 
@@ -581,6 +570,87 @@ function applyParsedRows(parsedRows, fileName) {
   badge.innerText = `📁 ${fileName} (${rows.length} แถว)`;
   badge.style.display = 'inline-block';
   saveCurrent();
+}
+
+// ============================================================
+//  NRLMSIS FILE READER (เฉพาะจากไฟล์ที่อัปโหลด)
+// ============================================================
+function handleNrlmsisFile(input) {
+  const file = input.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    const content = e.target.result;
+    const lines = content.split(/\r?\n/);
+    const data = [];
+    for (let line of lines) {
+      line = line.trim();
+      if (!line) continue;
+      // ข้ามบรรทัดหัวตารางถ้าขึ้นต้นด้วย Year (case-insensitive)
+      if (/^year/i.test(line)) continue;
+      const parts = line.split(/\s+/);
+      // รูปแบบไฟล์: 0=Year,1=Mon,2=Day,3=DOY,4=hour,5=Heit(km),6=Lat,7=Lon,8=Oden,9=N2den,10=O2den,11=NOden,12=air(gm/cm3),13=T(K)
+      if (parts.length >= 14) {
+        const alt_km = parseFloat(parts[5]);
+        const density_gcm3 = parseFloat(parts[12]);   // air(gm/cm3)
+        const temp_K = parseFloat(parts[13]);         // T(K)
+        if (!isNaN(alt_km) && !isNaN(density_gcm3) && !isNaN(temp_K)) {
+          // แปลง density จาก gm/cm³ → kg/m³ (คูณ 1000)
+          data.push({ alt_km, density: density_gcm3 * 1000, temp: temp_K });
+        }
+      }
+    }
+    if (data.length > 0) {
+      nrlmsisDataFromFile = data;
+      const badge = document.getElementById('nrlmsisStatusBadge');
+      if (badge) {
+        badge.innerText = `✅ โหลดไฟล์ ${file.name} (${data.length} จุด)`;
+        badge.style.display = 'inline-block';
+      }
+      const engineBadge = document.getElementById('engineBadge');
+      if (engineBadge) {
+        engineBadge.textContent = '🌐 บรรยากาศจากไฟล์ NRLMSIS';
+        engineBadge.style.color = 'var(--teal)';
+      }
+    } else {
+      alert('รูปแบบไฟล์ TXT ไม่ถูกต้อง: ไม่พบคอลัมน์ความสูง (Heit), ความหนาแน่น (air), อุณหภูมิ (T) ตามลำดับที่ต้องการ');
+      nrlmsisDataFromFile = null;
+    }
+  };
+  reader.readAsText(file);
+}
+
+// ============================================================
+//  ATMOSPHERE RETRIEVAL (จากไฟล์เท่านั้น, linear interpolation)
+// ============================================================
+function getAtmosFromFile(alt_km) {
+  if (!nrlmsisDataFromFile || nrlmsisDataFromFile.length === 0) {
+    throw new Error('ยังไม่ได้อัปโหลดไฟล์บรรยากาศ NRLMSIS (.txt) โปรดอัปโหลดก่อนคำนวณ');
+  }
+  // หาค่าในช่วงที่ใกล้เคียงที่สุด (linear interpolation)
+  let lower = null, upper = null;
+  for (let i = 0; i < nrlmsisDataFromFile.length; i++) {
+    const a = nrlmsisDataFromFile[i].alt_km;
+    if (a <= alt_km) lower = nrlmsisDataFromFile[i];
+    if (a >= alt_km) { upper = nrlmsisDataFromFile[i]; break; }
+  }
+  let density, temp;
+  if (lower && upper && lower !== upper) {
+    const t = (alt_km - lower.alt_km) / (upper.alt_km - lower.alt_km);
+    density = lower.density + t * (upper.density - lower.density);
+    temp    = lower.temp    + t * (upper.temp    - lower.temp);
+  } else if (lower) {
+    density = lower.density;
+    temp    = lower.temp;
+  } else if (upper) {
+    density = upper.density;
+    temp    = upper.temp;
+  } else {
+    throw new Error(`ไม่พบข้อมูลบรรยากาศที่ความสูง ${alt_km} km ในไฟล์`);
+  }
+  const Rg = 287.058, gam = 1.4;
+  const a = Math.sqrt(gam * Rg * temp);
+  return { T: temp, rho: density, a: a };
 }
 
 // ============================================================
@@ -727,111 +797,21 @@ function renderMList() {
       <div class="mc-meta">${pts} จุด | T_max: ${ts}</div>
     </div>`;
   }).join('');
-}
+  }
 
-// ============================================================
-//  PHYSICS ENGINE & ATMOSPHERE — NRLMSISE-00 (WASM)
-//  package: nrlmsise-00 (DigitalArsenal WASM port of magnific0/nrlmsise-00)
-//  API: await nrlmsiseModule() → module.NrlmsiseModel → model.run_model(...)
+  // ============================================================
+//  PHYSICS ENGINE (ไม่มีการ fallback)
 // ============================================================
 const Rg=287.058, g0=9.80665, gam=1.4, sig=5.6704e-8;
 const RE=6371000, CSG=1.83e-4, TMIN=303.15;
 
-let _nrlModule   = null;   // WASM module instance (init ครั้งเดียว)
-let _nrlReady    = false;
-let _nrlInitFail = false;
-const _nrlCache  = new Map();
-
-// เรียก init ตอนหน้าเว็บโหลด — ผลลัพธ์เก็บใน _nrlModule
-async function initNrlmsise() {
-  if (_nrlReady || _nrlInitFail) return;
-  try {
-    if (typeof nrlmsiseModule === 'undefined') throw new Error('WASM script not loaded');
-    _nrlModule = await nrlmsiseModule();
-    _nrlReady  = true;
-    console.log('✅ NRLMSISE-00 WASM ready');
-    // อัปเดต badge บน header ถ้ามี
-    const b = document.getElementById('engineBadge');
-    if (b) { b.textContent = 'NRLMSISE-00 ✅'; b.style.color = 'var(--teal)'; }
-  } catch(e) {
-    _nrlInitFail = true;
-    console.warn('⚠ NRLMSISE-00 init failed, fallback US Std 1976:', e.message);
-    const b = document.getElementById('engineBadge');
-    if (b) { b.textContent = 'US Std 1976 (fallback)'; b.style.color = 'var(--yellow)'; }
-  }
-}
-
-// US Standard Atmosphere 1976 (fallback)
-const _ATM=[
-  [0,288.15,-0.0065,101325],[11000,216.65,0,22632.1],[20000,216.65,0.001,5474.89],
-  [32000,228.65,0.0028,868.019],[47000,270.65,0,110.906],[51000,270.65,-0.0028,66.939],
-  [71000,214.65,-0.002,3.956],[86000,186.87,0,0.3734]
-];
-function atmosUSStd(ag) {
-  const H=(RE*ag)/(RE+ag);
-  let li=0;
-  for(let i=_ATM.length-1;i>=0;i--){if(H>=_ATM[i][0]){li=i;break;}}
-  const[Hb,Tb,L,Pb]=_ATM[li],dH=H-Hb,T=Tb+L*dH;
-  const P=Math.abs(L)<1e-10?Pb*Math.exp(-g0*dH/(Rg*Tb)):Pb*Math.pow(T/Tb,-g0/(Rg*L));
-  return{T,P,rho:P/(Rg*T),a:Math.sqrt(gam*Rg*T)};
-  }
-
-  // แปลง dateStr → year, doy
-function _dateToDoy(dateStr) {
-  const d = new Date(dateStr);
-  const yr = d.getFullYear();
-  const doy = Math.round((d - new Date(yr, 0, 0)) / 86400000);
-  return { yr, doy };
-}
-
-// เรียก NRLMSISE-00 WASM — sync หลัง init แล้ว
-// คืน { T (K), rho (kg/m³), a (m/s) }
-function nrlmsisPoint(alt_km, lat, lon, doy, sec) {
-  // cache key ปัด alt ทุก 0.5 กม.
-  const key = `${(alt_km*2)|0}_${lat|0}_${lon|0}_${doy}_${(sec/3600)|0}`;
-  if (_nrlCache.has(key)) return _nrlCache.get(key);
-
-  let result;
-  if (_nrlReady && _nrlModule) {
-    try {
-      const NrlmsiseModel = _nrlModule.NrlmsiseModel;
-      const model = new NrlmsiseModel();
-      const lst = sec / 3600 + lon / 15;
-      // run_model(doy, sec, alt_km, lat, lon, lst, f107A, f107, ap)
-      model.run_model(doy, sec, alt_km, lat, lon, lst, 150, 150, 4);
-      const T   = Math.max(model.TemperatureAtAlt, 50);  // K
-      const rho = Math.max(model.TotalMassDensity, 1e-12); // kg/m³
-      const a   = Math.sqrt(gam * Rg * T);
-      model.delete(); // free WASM heap
-      result = { T, rho, a };
-    } catch(e) {
-      console.warn('NRLMSISE-00 calc error, fallback:', e.message);
-      result = atmosUSStd(alt_km * 1000);
-    }
-  } else {
-    result = atmosUSStd(alt_km * 1000);
-  }
-
-  _nrlCache.set(key, result);
-  return result;
-}
-
-// wrapper ให้ calculate() เรียก (sync หลัง init)
-function fetchNrlmsisAtmos(alt_km, lat, lon, dateStr, hour) {
-  const { doy } = _dateToDoy(dateStr);
-  const sec = hour * 3600;
-  return nrlmsisPoint(alt_km, lat, lon, doy, sec);
-}
-
 function qSG(rho,V,Rn){return CSG*Math.sqrt(rho/Rn)*Math.pow(V,3);}
-
 function qRadModel(rho,V,Rn) {
   if (V <= 9000) return 0;
   const C_rad = 4.72e-12;
   const f_V = Math.pow(V - 9000, 4.25);
   return C_rad * Math.sqrt(Rn) * Math.pow(rho, 1.22) * f_V;
 }
-
 function Trad(q,eps){return Math.max(Math.pow(q/(eps*sig),0.25),TMIN);}
 function Tstag(Ti,M){return Ti*(1+(gam-1)/2*M*M);}
 function Taw(Ti,V){const Cp=gam*Rg/(gam-1);return Ti+0.85*V*V/(2*Cp);}
@@ -841,10 +821,10 @@ async function calculate() {
   saveCurrent();
   const m = missions.find(x=>x.id===activeMId);
   if (!rows || rows.length === 0){ alert('กรุณาอัปโหลดไฟล์ตารางข้อมูล Telemetry ก่อนทำการคำนวณครับ'); return; }
-
-  // ตรวจ library
-  const hasNRL = (typeof nrlmsise00 !== 'undefined');
-  const engineLabel = hasNRL ? 'NRLMSISE-00' : 'US Std 1976 (fallback)';
+  if (!nrlmsisDataFromFile || nrlmsisDataFromFile.length === 0) {
+    alert('กรุณาอัปโหลดไฟล์บรรยากาศ NRLMSIS (.txt) ก่อนครับ (ไม่มีการ fallback แล้ว)');
+    return;
+  }
 
   const Rn      = parseFloat(document.getElementById('nose').value)||5.03;
   const eps     = parseFloat(document.getElementById('eps').value)||0.85;
@@ -856,36 +836,28 @@ async function calculate() {
   const btn = document.getElementById('calcBtn');
   btn.disabled = true;
 
-  _nrlCache.clear(); // เคลียร์ cache เมื่อ params เปลี่ยน
-
   const workRows = sliceBySegment(rows);
   const total    = workRows.length;
 
   try {
     const data = [];
-    const BATCH = 300; // sync แล้วใช้ batch ใหญ่ได้ — yield ทุก 300 จุด
+    const BATCH = 300;
     for (let start = 0; start < total; start += BATCH) {
       const end = Math.min(start + BATCH, total);
-
       for (let i = start; i < end; i++) {
         const r      = workRows[i];
         const am     = toM(r.alt);
         const vm     = toMS(r.vel);
         const alt_km = am / 1000;
-
-        // sync — ไม่ต้อง await
-        const atm = fetchNrlmsisAtmos(alt_km, lat, lon, dateStr, hour);
+        const atm = getAtmosFromFile(alt_km);
         const M   = atm.a > 0 ? vm / atm.a : 0;
-
         const q_conv  = qSG(atm.rho, vm, Rn);
         const q_rad   = qRadModel(atm.rho, vm, Rn);
         const q_total = q_conv + q_rad;
         const Tw      = Trad(q_total, eps);
-
         let T_stag = Tstag(atm.T, M);
         if(!isFinite(T_stag)) T_stag = atm.T;
         T_stag = Math.min(T_stag, 30000);
-
         data.push({
           idx: i + 1, alt_m: am, v_ms: vm,
           rho: atm.rho, T_inf: atm.T, Mach: M,
@@ -894,23 +866,21 @@ async function calculate() {
           q_dyn: 0.5 * atm.rho * vm * vm
         });
       }
-
-      // yield ให้ UI อัปเดต progress
       const pct = Math.round(data.length / total * 100);
-      btn.textContent = `⏳ [${engineLabel}] ${pct}% — ${data.length}/${total} จุด`;
+      btn.textContent = `⏳ [NRLMSIS from file] ${pct}% — ${data.length}/${total} จุด`;
       await new Promise(r => setTimeout(r, 0));
     }
 
     const peakQ  = data.reduce((a,b)=>b.q_sg>a.q_sg?b:a);
     const peakTw = data.reduce((a,b)=>b.Tw>a.Tw?b:a);
-    const result = { data, peakQ, peakTw, Rn, eps, seg: activeSeg, engine: engineLabel };
+    const result = { data, peakQ, peakTw, Rn, eps, seg: activeSeg, engine: 'NRLMSIS from file' };
     m.result = result;
 
     saveToStorage();
     renderMList();
     renderResult(result, m.name, m.notes);
   } catch(err) {
-    alert("ระบบเกิดข้อผิดพลาด: " + err.message);
+    alert("เกิดข้อผิดพลาด: " + err.message);
     console.error(err);
   } finally {
     btn.disabled = false;
@@ -921,9 +891,8 @@ async function calculate() {
 function renderResult(res, name, notes) {
   const { data, peakQ, peakTw, Rn, eps, seg, engine } = res;
   const n = data.length;
-  const engineLabel = engine || 'US Std 1976';
+  const engineLabel = engine || 'NRLMSIS from file';
 
-  // ── Summary stats ──────────────────────────────────────────
   const maxTc    = (peakTw.Tw - 273.15).toFixed(0);
   const maxQmw   = (peakQ.q_sg / 1e6).toFixed(4);
   const maxQconv = (Math.max(...data.map(r=>r.q_conv)) / 1e6).toFixed(4);
@@ -935,24 +904,19 @@ function renderResult(res, name, notes) {
   const avgTc    = (data.reduce((s,r)=>s+r.Tw,0)/n - 273.15).toFixed(0);
   const peakAltPt= data.reduce((a,b)=>b.alt_m>a.alt_m?b:a);
   const peakMachPt=data.reduce((a,b)=>b.Mach>a.Mach?b:a);
-  const totalQint= data.reduce((s,r)=>s+r.q_sg,0); // ∑q (ไม่มี dt แต่ใช้เปรียบเทียบ)
+  const totalQint= data.reduce((s,r)=>s+r.q_sg,0);
 
-  // ── Classification ─────────────────────────────────────────
   let cls='mod', lbl='🟢 ความร้อนปานกลาง';
   if(peakTw.Tw>2273){ cls='ext'; lbl='🔴 ความร้อนสุดขีด (>2000°C)'; }
   else if(peakTw.Tw>1473){ cls='hi'; lbl='🟠 ความร้อนสูง (>1200°C)'; }
 
   const segLabel = seg==='reentry'?'🔥 Reentry':seg==='ascent'?'🚀 ขาขึ้น':'🛸 ทั้งหมด';
-
-  // ── Notes ──────────────────────────────────────────────────
   const notesHtml = notes && notes.trim() ? `
     <div class="notes-display">
       <div class="notes-display-t">📝 บันทึกภารกิจ</div>
       <div class="notes-display-body">${escHtml(notes.trim())}</div>
     </div>` : '';
 
-  // ── Table (virtual scroll: แสดงทุกแถว แต่ใช้ CSS max-height) ──
-  // สำหรับ 2,000+ แถว render DOM ตรงๆ ได้เลย เพราะ table เป็น plain text
   const tableHtml = data.map(r => {
     const isPeak   = r === peakTw;
     const isPeakQ  = r === peakQ;
@@ -975,8 +939,7 @@ function renderResult(res, name, notes) {
     </tr>`;
   }).join('');
 
-  // ── Chart data arrays (X = row index = time) ───────────────
-  const xIdx   = data.map((_,i)=>i+1);           // 1-based row
+  const xIdx   = data.map((_,i)=>i+1);
   const altsKm = data.map(r=>r.alt_m/1000);
   const temps  = data.map(r=>r.Tw-273.15);
   const stags  = data.map(r=>r.T_stag-273.15);
@@ -984,138 +947,50 @@ function renderResult(res, name, notes) {
   const qconv  = data.map(r=>r.q_conv/1e6);
   const qrad   = data.map(r=>r.q_rad/1e6);
   const machs  = data.map(r=>r.Mach);
-  const vels   = data.map(r=>r.v_ms/1000);       // km/s เพื่อสเกลดี
+  const vels   = data.map(r=>r.v_ms/1000);
 
-    // ── Render HTML ────────────────────────────────────────────
   document.getElementById('rb').innerHTML = `
     <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
       <div class="hbadge ${cls}" style="margin:0">${lbl}</div>
       <div style="font-size:10px;color:var(--txt3);font-family:'IBM Plex Mono',monospace;">
         ${segLabel} · ${n} จุด · Rₙ=${Rn}ม. · ε=${eps}
-        · <span style="color:${engineLabel.includes('NRLMSISE')?'var(--teal)':'var(--yellow)'}">${engineLabel}</span>
+        · <span style="color:var(--teal)">${engineLabel}</span>
       </div>
     </div>
     ${notesHtml}
-
-    <!-- SUMMARY CARDS -->
     <div class="sum-grid" style="grid-template-columns:repeat(4,1fr)">
-      <div class="scard">
-        <div class="sk">🌡️ T_w สูงสุด</div>
-        <div class="sv fire plasma-ani">${maxTc} °C</div>
-        <div class="ss">จุดที่ ${peakTw.idx} | สูง ${(peakTw.alt_m/1000).toFixed(1)} กม.</div>
-      </div>
-      <div class="scard">
-        <div class="sk">💥 q̇ รวมสูงสุด</div>
-        <div class="sv pl">${maxQmw} MW/ม²</div>
-        <div class="ss">จุดที่ ${peakQ.idx} | Conv ${maxQconv} / Rad ${maxQrad}</div>
-      </div>
-      <div class="scard">
-        <div class="sk">💨 Mach สูงสุด</div>
-        <div class="sv co">M ${maxMach}</div>
-        <div class="ss">จุดที่ ${peakMachPt.idx} | V = ${maxV} ม/วิ</div>
-      </div>
-      <div class="scard">
-        <div class="sk">🌡️ T_w เฉลี่ย</div>
-        <div class="sv te">${avgTc} °C</div>
-        <div class="ss">${minAlt}–${maxAlt} กม. | ${n} จุด</div>
-      </div>
+      <div class="scard"><div class="sk">🌡️ T_w สูงสุด</div><div class="sv fire plasma-ani">${maxTc} °C</div><div class="ss">จุดที่ ${peakTw.idx} | สูง ${(peakTw.alt_m/1000).toFixed(1)} กม.</div></div>
+      <div class="scard"><div class="sk">💥 q̇ รวมสูงสุด</div><div class="sv pl">${maxQmw} MW/ม²</div><div class="ss">จุดที่ ${peakQ.idx} | Conv ${maxQconv} / Rad ${maxQrad}</div></div>
+      <div class="scard"><div class="sk">💨 Mach สูงสุด</div><div class="sv co">M ${maxMach}</div><div class="ss">จุดที่ ${peakMachPt.idx} | V = ${maxV} ม/วิ</div></div>
+      <div class="scard"><div class="sk">🌡️ T_w เฉลี่ย</div><div class="sv te">${avgTc} °C</div><div class="ss">${minAlt}–${maxAlt} กม. | ${n} จุด</div></div>
     </div>
     <div class="sum-grid" style="grid-template-columns:repeat(4,1fr);margin-top:7px;">
-      <div class="scard">
-        <div class="sk">📍 Apogee</div>
-        <div class="sv co">${maxAlt} กม.</div>
-        <div class="ss">จุดที่ ${peakAltPt.idx} | M ${peakAltPt.Mach.toFixed(2)}</div>
-      </div>
-      <div class="scard">
-        <div class="sk">🌡️ T_stag สูงสุด</div>
-        <div class="sv pl">${(Math.max(...data.map(r=>r.T_stag))-273.15).toFixed(0)} °C</div>
-        <div class="ss">Stagnation point temperature</div>
-      </div>
-      <div class="scard">
-        <div class="sk">🌊 q_dyn สูงสุด</div>
-        <div class="sv te">${(Math.max(...data.map(r=>r.q_dyn))/1000).toFixed(2)} kPa</div>
-        <div class="ss">Dynamic pressure peak</div>
-      </div>
-      <div class="scard">
-        <div class="sk">🔵 V สูงสุด</div>
-        <div class="sv co">${(parseFloat(maxV)/1000).toFixed(3)} กม/วิ</div>
-        <div class="ss">${(parseFloat(maxV)*3.6).toFixed(0)} กม/ชม.</div>
-      </div>
+      <div class="scard"><div class="sk">📍 Apogee</div><div class="sv co">${maxAlt} กม.</div><div class="ss">จุดที่ ${peakAltPt.idx} | M ${peakAltPt.Mach.toFixed(2)}</div></div>
+      <div class="scard"><div class="sk">🌡️ T_stag สูงสุด</div><div class="sv pl">${(Math.max(...data.map(r=>r.T_stag))-273.15).toFixed(0)} °C</div><div class="ss">Stagnation point temperature</div></div>
+      <div class="scard"><div class="sk">🌊 q_dyn สูงสุด</div><div class="sv te">${(Math.max(...data.map(r=>r.q_dyn))/1000).toFixed(2)} kPa</div><div class="ss">Dynamic pressure peak</div></div>
+      <div class="scard"><div class="sk">🔵 V สูงสุด</div><div class="sv co">${(parseFloat(maxV)/1000).toFixed(3)} กม/วิ</div><div class="ss">${(parseFloat(maxV)*3.6).toFixed(0)} กม/ชม.</div></div>
     </div>
-
-    <!-- CHARTS ROW 1: Altitude + Velocity profile -->
-    <div style="font-size:9px;color:var(--cool);letter-spacing:1.2px;text-transform:uppercase;
-      margin:12px 0 5px;font-weight:700;">▸ Flight Profile (vs เวลา/row)</div>
+    <div style="font-size:9px;color:var(--cool);letter-spacing:1.2px;text-transform:uppercase;margin:12px 0 5px;font-weight:700;">▸ Flight Profile (vs เวลา/row)</div>
     <div class="charts-row">
-      <div class="chart-box">
-        <div class="ct">ความสูง (กม.) vs เวลา</div>
-        <canvas id="c_alt" height="130"></canvas>
-        <div class="legend">
-          <div class="leg"><div class="leg-dot" style="background:#00d4ff"></div>Altitude (km)</div>
-        </div>
-      </div>
-      <div class="chart-box">
-        <div class="ct">ความเร็ว (กม/วิ) & Mach vs เวลา</div>
-        <canvas id="c_vel" height="130"></canvas>
-        <div class="legend">
-          <div class="leg"><div class="leg-dot" style="background:#00ffcc"></div>V (km/s)</div>
-          <div class="leg"><div class="leg-dot" style="background:#3fb950"></div>Mach</div>
-        </div>
-      </div>
+      <div class="chart-box"><div class="ct">ความสูง (กม.) vs เวลา</div><canvas id="c_alt" height="130"></canvas><div class="legend"><div class="leg"><div class="leg-dot" style="background:#00d4ff"></div>Altitude (km)</div></div></div>
+      <div class="chart-box"><div class="ct">ความเร็ว (กม/วิ) & Mach vs เวลา</div><canvas id="c_vel" height="130"></canvas><div class="legend"><div class="leg"><div class="leg-dot" style="background:#00ffcc"></div>V (km/s)</div><div class="leg"><div class="leg-dot" style="background:#3fb950"></div>Mach</div></div></div>
     </div>
-
-    <!-- CHARTS ROW 2: Heat flux + Temperature -->
-    <div style="font-size:9px;color:var(--fire);letter-spacing:1.2px;text-transform:uppercase;
-      margin:10px 0 5px;font-weight:700;">▸ Heat Flux & Temperature (vs เวลา/row)</div>
+    <div style="font-size:9px;color:var(--fire);letter-spacing:1.2px;text-transform:uppercase;margin:10px 0 5px;font-weight:700;">▸ Heat Flux & Temperature (vs เวลา/row)</div>
     <div class="charts-row">
-      <div class="chart-box">
-        <div class="ct">q̇ รวม / Conv / Rad (MW/ม²) vs เวลา</div>
-        <canvas id="c_q" height="130"></canvas>
-        <div class="legend">
-          <div class="leg"><div class="leg-dot" style="background:#ff4d00"></div>q̇ รวม</div>
-          <div class="leg"><div class="leg-dot" style="background:#ff8c42"></div>Conv</div>
-          <div class="leg"><div class="leg-dot" style="background:#e3b341"></div>Rad</div>
-        </div>
-      </div>
-      <div class="chart-box">
-        <div class="ct">T_w & T_stag (°C) vs เวลา</div>
-        <canvas id="c_tw" height="130"></canvas>
-        <div class="legend">
-          <div class="leg"><div class="leg-dot" style="background:#ff4d00"></div>T_w (°C)</div>
-          <div class="leg"><div class="leg-dot" style="background:#00d4ff"></div>T_stag (°C)</div>
-        </div>
-      </div>
+      <div class="chart-box"><div class="ct">q̇ รวม / Conv / Rad (MW/ม²) vs เวลา</div><canvas id="c_q" height="130"></canvas><div class="legend"><div class="leg"><div class="leg-dot" style="background:#ff4d00"></div>q̇ รวม</div><div class="leg"><div class="leg-dot" style="background:#ff8c42"></div>Conv</div><div class="leg"><div class="leg-dot" style="background:#e3b341"></div>Rad</div></div></div>
+      <div class="chart-box"><div class="ct">T_w & T_stag (°C) vs เวลา</div><canvas id="c_tw" height="130"></canvas><div class="legend"><div class="leg"><div class="leg-dot" style="background:#ff4d00"></div>T_w (°C)</div><div class="leg"><div class="leg-dot" style="background:#00d4ff"></div>T_stag (°C)</div></div></div>
     </div>
-
-    <!-- TABLE -->
-    <div style="font-size:9px;color:var(--txt2);letter-spacing:1px;text-transform:uppercase;
-      margin:10px 0 5px;display:flex;align-items:center;gap:10px;">
+    <div style="font-size:9px;color:var(--txt2);letter-spacing:1px;text-transform:uppercase;margin:10px 0 5px;display:flex;align-items:center;gap:10px;">
       <span>ตารางผลลัพธ์ทุกจุด (${n} แถว)</span>
       <span style="color:var(--fire);">█ T_w peak</span>
       <span style="color:var(--teal);">█ T_min (30°C)</span>
     </div>
     <div class="tbl-wrap" style="max-height:320px;overflow-y:auto;">
       <table class="dtbl">
-        <thead><tr>
-          <th>#</th>
-          <th>Alt (กม.)</th>
-          <th>V (ม/วิ)</th>
-          <th>Mach</th>
-          <th>ρ (กก/ม³)</th>
-          <th>T∞ (°C)</th>
-          <th>q̇_conv (MW/ม²)</th>
-          <th>q̇_rad (MW/ม²)</th>
-          <th>q̇_รวม (MW/ม²)</th>
-          <th>T_w (°C)</th>
-          <th>T_stag (°C)</th>
-          <th>T_aw (°C)</th>
-          <th>q_dyn (kPa)</th>
-        </tr></thead>
+        <thead><tr><th>#</th><th>Alt (กม.)</th><th>V (ม/วิ)</th><th>Mach</th><th>ρ (กก/ม³)</th><th>T∞ (°C)</th><th>q̇_conv (MW/ม²)</th><th>q̇_rad (MW/ม²)</th><th>q̇_รวม (MW/ม²)</th><th>T_w (°C)</th><th>T_stag (°C)</th><th>T_aw (°C)</th><th>q_dyn (kPa)</th></tr></thead>
         <tbody>${tableHtml}</tbody>
       </table>
     </div>
-
-    <!-- FORMULA BOX -->
     <div class="fml" style="margin-top:10px;">
       <div class="fml-t">สมการที่ใช้คำนวณ</div>
       <div class="fml-l">
@@ -1125,16 +1000,12 @@ function renderResult(res, name, notes) {
         T_w    = max( (q̇_total/(ε·σ))^(1/4), 303.15 K )    [Radiative Equilibrium]<br>
         T_stag = T∞ · (1 + (γ−1)/2 · M²)                   [Isentropic Stagnation]<br>
         T_aw   = T∞ + 0.85·V²/(2·Cp)                        [Adiabatic Wall]<br>
-        Rₙ = ${Rn} ม. | ε = ${eps} | Atmosphere: <strong style="color:var(--teal)">${engineLabel}</strong>
+        Rₙ = ${Rn} ม. | ε = ${eps} | บรรยากาศ: <strong style="color:var(--teal)">จากไฟล์ NRLMSIS เท่านั้น</strong>
       </div>
     </div>
-    <div class="note" style="margin-top:8px;">
-      ⚠ X-axis ของกราฟทั้งหมดคือลำดับ row (เวลาจริง) ไม่ใช่ความสูง
-      เพื่อให้ขาขึ้น-Apogee-Reentry แสดงถูกต้องตามลำดับเหตุการณ์
-    </div>
+    <div class="note" style="margin-top:8px;">⚠ X-axis ของกราฟทั้งหมดคือลำดับ row (เวลาจริง) เพื่อให้ขาขึ้น-Apogee-Reentry แสดงถูกต้องตามลำดับเหตุการณ์</div>
   `;
 
-  // ── Draw charts (X = row index) ────────────────────────────
   setTimeout(() => {
     drawChartSingle('c_alt',  xIdx, altsKm, '#00d4ff', 'km',   130);
     drawChartDual  ('c_vel',  xIdx, vels,   machs,  '#00ffcc','#3fb950', false, 130);
@@ -1145,8 +1016,7 @@ function renderResult(res, name, notes) {
 
 function escHtml(s){ return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 
-// ── Chart helpers ────────────────────────────────────────────
-// downsample array to maxPts using LTTB (Largest-Triangle-Three-Buckets) for visual fidelity
+// Chart helpers
 function lttb(data, maxPts) {
   const n = data.length;
   if (n <= maxPts) return data;
@@ -1156,11 +1026,9 @@ function lttb(data, maxPts) {
   for (let i = 0; i < maxPts - 2; i++) {
     const rangeOffs = Math.floor((i + 1) * bucketSize) + 1;
     const rangeTo   = Math.min(Math.floor((i + 2) * bucketSize) + 1, n);
-    // avg of next bucket
     let avgX = 0, avgY = 0, avgRng = rangeTo - rangeOffs;
     for (let j = rangeOffs; j < rangeTo; j++) { avgX += data[j].x; avgY += data[j].y; }
     avgX /= avgRng; avgY /= avgRng;
-    // find max-area point in current bucket
     const curRangeOffs = Math.floor(i * bucketSize) + 1;
     const curRangeTo   = Math.floor((i + 1) * bucketSize) + 1;
     const aX = data[a].x, aY = data[a].y;
@@ -1196,35 +1064,20 @@ function hexRgba(hex, a) {
   return `rgba(${r},${g},${b},${a})`;
 }
 
-// shared draw primitives
 function _drawGrid(ctx, W, H, pad, min1, max1, label2=null, min2=null, max2=null) {
   const gw=W-pad.l-pad.r, gh=H-pad.t-pad.b;
   ctx.strokeStyle='rgba(0,212,255,0.07)'; ctx.lineWidth=1;
-  for(let i=0;i<=4;i++){
-    const y=pad.t+(i/4)*gh;
-    ctx.beginPath();ctx.moveTo(pad.l,y);ctx.lineTo(pad.l+gw,y);ctx.stroke();
-  }
+  for(let i=0;i<=4;i++){ const y=pad.t+(i/4)*gh; ctx.beginPath();ctx.moveTo(pad.l,y);ctx.lineTo(pad.l+gw,y);ctx.stroke(); }
   ctx.fillStyle='rgba(124,168,212,0.6)'; ctx.font='7.5px IBM Plex Mono'; ctx.textAlign='right';
-  for(let i=0;i<=4;i++){
-    const y=pad.t+(i/4)*gh;
-    const v=(max1-i/4*(max1-min1));
-    ctx.fillText(v.toFixed(Math.abs(v)<10?2:0), pad.l-3, y+3);
-  }
-  // right axis label for dual scale
+  for(let i=0;i<=4;i++){ const y=pad.t+(i/4)*gh; const v=(max1-i/4*(max1-min1)); ctx.fillText(v.toFixed(Math.abs(v)<10?2:0), pad.l-3, y+3); }
   if(label2 !== null && min2 !== null){
     ctx.textAlign='left';
-    for(let i=0;i<=4;i++){
-      const y=pad.t+(i/4)*gh;
-      const v=(max2-i/4*(max2-min2));
-      ctx.fillStyle='rgba(63,185,80,0.6)';
-      ctx.fillText(v.toFixed(Math.abs(v)<10?2:0), W-pad.r+2, y+3);
-    }
+    for(let i=0;i<=4;i++){ const y=pad.t+(i/4)*gh; const v=(max2-i/4*(max2-min2)); ctx.fillStyle='rgba(63,185,80,0.6)'; ctx.fillText(v.toFixed(Math.abs(v)<10?2:0), W-pad.r+2, y+3); }
   }
 }
 
 function _drawXLabels(ctx, xs, xOf, H, pad, modulo=null) {
-  const n=xs.length;
-  const step = modulo || Math.max(1,Math.floor(n/6));
+  const n=xs.length, step = modulo || Math.max(1,Math.floor(n/6));
   ctx.fillStyle='rgba(124,168,212,0.55)'; ctx.font='7px IBM Plex Mono'; ctx.textAlign='center';
   for(let i=0;i<n;i+=step) ctx.fillText(xs[i], xOf(i), H-pad.b+11);
 }
@@ -1233,11 +1086,9 @@ function _plotFill(ctx, xOf, yOf, ys, col) {
   const n=ys.length, gh=ctx.canvas.height;
   const gr=ctx.createLinearGradient(0,0,0,gh);
   gr.addColorStop(0, hexRgba(col,0.35)); gr.addColorStop(1, hexRgba(col,0.02));
-  ctx.beginPath();
-  ctx.moveTo(xOf(0), gh);
+  ctx.beginPath(); ctx.moveTo(xOf(0), gh);
   ys.forEach((v,i)=>ctx.lineTo(xOf(i),yOf(v)));
-  ctx.lineTo(xOf(n-1), gh);
-  ctx.closePath(); ctx.fillStyle=gr; ctx.fill();
+  ctx.lineTo(xOf(n-1), gh); ctx.closePath(); ctx.fillStyle=gr; ctx.fill();
 }
 
 function _plotLine(ctx, xOf, yOf, ys, col, lw=1.8) {
@@ -1256,7 +1107,6 @@ function _markPeak(ctx, xOf, yOf, ys, col, W, pad) {
   ctx.fillText(ys[pi].toFixed(ys[pi]<10?2:0), Math.min(Math.max(px,22),W-22), py-8);
 }
 
-// ── Public chart functions ───────────────────────────────────
 function drawChartSingle(id, xArr, yArr, col, unit='', H=130) {
   const c = makeCtx(id, H); if(!c) return;
   const {ctx, W} = c;
@@ -1322,11 +1172,7 @@ function drawChartTriple(id, xArr, y1Arr, y2Arr, y3Arr, col1, col2, col3, H=130)
   _markPeak(ctx,xOf,yOf,ys1,col1,W,pad);
 }
 
-window.onload = function() {
-  loadFromStorage();
-};
+window.onload = function() { loadFromStorage(); };
 </script>
 </body>
 </html>
-                                            
-                  
